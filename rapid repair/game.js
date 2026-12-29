@@ -15,6 +15,9 @@ const victoryOverlay = document.getElementById('victory-overlay');
 const gameoverOverlay = document.getElementById('gameover-overlay');
 const levelTitleEl = document.getElementById('level-title');
 const levelSubtitleEl = document.getElementById('level-subtitle');
+const levelScoreEl = document.getElementById('level-score');
+const levelRepairsEl = document.getElementById('level-repairs');
+const levelBestEl = document.getElementById('level-best');
 const nextLevelBtn = document.getElementById('next-level-btn');
 const victoryScoreEl = document.getElementById('victory-score');
 const victoryRepairsEl = document.getElementById('victory-repairs');
@@ -463,7 +466,10 @@ function repairBench(idx, dt = 0.25) {
             localStorage.setItem('rapid_repair_unlocked', unlockedLevel);
             state = 'levelcomplete';
             levelTitleEl.textContent = `✅ LEVEL ${currentLevel} COMPLETE!`;
-            levelSubtitleEl.textContent = `Level ${currentLevel + 1} Unlocked! +1 ❤️ restored.`;
+            levelSubtitleEl.textContent = `Level ${currentLevel + 1} Unlocked! +1 ❤️ & Energy restored.`;
+            levelScoreEl.textContent = score;
+            levelRepairsEl.textContent = repairsDone;
+            levelBestEl.textContent = bestScore;
             nextLevelBtn.textContent = `START LEVEL ${currentLevel + 1}`;
             levelOverlay.classList.remove('hidden');
           } else {
@@ -1024,6 +1030,20 @@ function draw() {
 
     ctx.font = 'bold 12px sans-serif';
     ctx.fillStyle = '#e0f2fe';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(hudText, canvas.width / 2, 31);
+  } else if (state === 'playing' && currentLevel === 2) {
+    const hudText = `LEVEL 2 OBJECTIVES:   ☐ Repair ${levelRepairs}/${LEVELS[1].targetRepairs} Machines   |   Wave ${attackWave}   •   Dodge 🚧 & 👾!`;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    roundRect(ctx, 70, 14, canvas.width - 140, 34, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillStyle = '#fef3c7';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(hudText, canvas.width / 2, 31);

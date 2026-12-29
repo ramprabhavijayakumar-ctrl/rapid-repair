@@ -1,0 +1,677 @@
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// UI Elements
+const scoreEl = document.getElementById('score');
+const bestScoreEl = document.getElementById('best-score');
+const comboEl = document.getElementById('combo');
+const waveEl = document.getElementById('wave-label');
+const livesEl = document.getElementById('lives');
+const startOverlay = document.getElementById('start-overlay');
+const pauseOverlay = document.getElementById('pause-overlay');
+const levelOverlay = document.getElementById('level-overlay');
+const victoryOverlay = document.getElementById('victory-overlay');
+const gameoverOverlay = document.getElementById('gameover-overlay');
+const levelTitleEl = document.getElementById('level-title');
+const levelSubtitleEl = document.getElementById('level-subtitle');
+const nextLevelBtn = document.getElementById('next-level-btn');
+const victoryScoreEl = document.getElementById('victory-score');
+const victoryRepairsEl = document.getElementById('victory-repairs');
+const victoryBestEl = document.getElementById('victory-best');
+const finalScoreEl = document.getElementById('final-score');
+const finalRepairsEl = document.getElementById('final-repairs');
+const finalBestEl = document.getElementById('final-best');
+const soundBtn = document.getElementById('sound-btn');
+const pauseBtn = document.getElementById('pause-btn');
+const toolBtns = document.querySelectorAll('.tool-btn');
+
+// Audio Context (Web Audio API)
+let audioCtx = null;
+let soundEnabled = true;
+
+function playSound(type) {
+  if (!soundEnabled) return;
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  if (type === 'repair') {
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
+    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  } else if (type === 'wrong') {
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(180, now);
+    osc.frequency.linearRampToValueAtTime(120, now + 0.15);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  } else if (type === 'fail') {
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(70, now + 0.35);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    osc.start(now);
+    osc.stop(now + 0.36);
+  } else if (type === 'tick') {
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(680, now);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  } else if (type === 'spawn') {
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(480, now + 0.08);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+}
+
+// Game Constants
+const TOOLS = [
+  { id: 0, name: 'Wrench', icon: '🔧', color: '#38bdf8' },
+  { id: 1, name: 'Hammer', icon: '🔨', color: '#f97316' },
+  { id: 2, name: 'Extinguisher', icon: '🧯', color: '#ef4444' },
+  { id: 3, name: 'Battery', icon: '🔋', color: '#22c55e' }
+];
+
+const MACHINES = [
+  { name: 'Toaster', icon: '🍞' },
+  { name: 'Robot', icon: '🤖' },
+  { name: 'Arcade', icon: '🕹️' },
+  { name: 'Drone', icon: '🛸' },
+  { name: 'Monitor', icon: '🖥️' },
+  { name: 'Engine', icon: '⚙️' }
+];
+
+const BENCHES = [
+  { id: 0, x: 220, y: 155, w: 130, h: 90 },
+  { id: 1, x: 550, y: 155, w: 130, h: 90 },
+  { id: 2, x: 220, y: 345, w: 130, h: 90 },
+  { id: 3, x: 550, y: 345, w: 130, h: 90 }
+];
+
+const LEVELS = [
+  { level: 1, name: 'Training', targetRepairs: 4, spawnInterval: 4.2, maxTime: 20.0, multiStepChance: 0, maxSteps: 1 },
+  { level: 2, name: 'Master Mechanic', targetRepairs: 12, spawnInterval: 2.3, maxTime: 9.0, multiStepChance: 0.35, maxSteps: 2 },
+  { level: 3, name: 'Workshop Overload', targetRepairs: 15, spawnInterval: 1.7, maxTime: 7.5, multiStepChance: 0.55, maxSteps: 3 }
+];
+
+// Game State
+let state = 'start'; // 'start', 'playing', 'paused', 'levelcomplete', 'victory', 'gameover'
+let score = 0;
+let bestScore = Number(localStorage.getItem('rapid_repair_best') || 0);
+let combo = 1;
+let lives = 3;
+let repairsDone = 0;
+let levelRepairs = 0;
+let currentLevel = 1;
+let hasMoved = false;
+let activeTool = 0;
+let spawnTimer = 0;
+let lastTime = 0;
+
+const player = {
+  x: 450,
+  y: 280,
+  radius: 20,
+  speed: 290,
+  targetX: null,
+  targetY: null,
+  facing: 0
+};
+
+const keys = {};
+let benchJobs = [null, null, null, null];
+let particles = [];
+let floatingTexts = [];
+
+bestScoreEl.textContent = bestScore;
+
+// Input Handling
+window.addEventListener('keydown', (e) => {
+  keys[e.key.toLowerCase()] = true;
+
+  if (['1', '2', '3', '4'].includes(e.key)) {
+    selectTool(Number(e.key) - 1);
+  }
+
+  if (e.key.toLowerCase() === 'p' || e.key === 'Escape') {
+    if (state === 'playing') togglePause();
+    else if (state === 'paused') togglePause();
+  }
+
+  if ((e.key === ' ' || e.key.toLowerCase() === 'e') && state === 'playing') {
+    e.preventDefault();
+    tryRepairNearby();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keys[e.key.toLowerCase()] = false;
+});
+
+canvas.addEventListener('mousedown', (e) => {
+  if (state !== 'playing') return;
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const mx = (e.clientX - rect.left) * scaleX;
+  const my = (e.clientY - rect.top) * scaleY;
+
+  player.targetX = mx;
+  player.targetY = my;
+
+  // If clicked directly on a bench and already close, repair immediately
+  const clickedBench = BENCHES.find(
+    (b) => mx >= b.x - 20 && mx <= b.x + b.w + 20 && my >= b.y - 20 && my <= b.y + b.h + 20
+  );
+  if (clickedBench) {
+    const cx = clickedBench.x + clickedBench.w / 2;
+    const cy = clickedBench.y + clickedBench.h / 2;
+    if (Math.hypot(player.x - cx, player.y - cy) < 105) {
+      repairBench(clickedBench.id);
+    }
+  }
+});
+
+toolBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    selectTool(Number(btn.dataset.tool));
+  });
+});
+
+soundBtn.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  soundBtn.textContent = soundEnabled ? '🔊' : '🔇';
+});
+
+pauseBtn.addEventListener('click', togglePause);
+document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('resume-btn').addEventListener('click', togglePause);
+document.getElementById('restart-btn').addEventListener('click', startGame);
+document.getElementById('victory-restart-btn').addEventListener('click', startGame);
+nextLevelBtn.addEventListener('click', startNextLevel);
+
+function selectTool(index) {
+  activeTool = index;
+  toolBtns.forEach((btn, i) => {
+    btn.classList.toggle('active', i === index);
+  });
+  playSound('tick');
+}
+
+function togglePause() {
+  if (state === 'playing') {
+    state = 'paused';
+    pauseOverlay.classList.remove('hidden');
+  } else if (state === 'paused') {
+    state = 'playing';
+    pauseOverlay.classList.add('hidden');
+    lastTime = performance.now();
+  }
+}
+
+function startGame() {
+  score = 0;
+  combo = 1;
+  lives = 3;
+  repairsDone = 0;
+  levelRepairs = 0;
+  currentLevel = 1;
+  hasMoved = false;
+  spawnTimer = 0.6;
+  benchJobs = [null, null, null, null];
+  particles = [];
+  floatingTexts = [];
+  player.x = 450;
+  player.y = 280;
+  player.targetX = null;
+  player.targetY = null;
+
+  updateHUD();
+  startOverlay.classList.add('hidden');
+  gameoverOverlay.classList.add('hidden');
+  pauseOverlay.classList.add('hidden');
+  levelOverlay.classList.add('hidden');
+  victoryOverlay.classList.add('hidden');
+  state = 'playing';
+  lastTime = performance.now();
+}
+
+function startNextLevel() {
+  currentLevel++;
+  levelRepairs = 0;
+  spawnTimer = 0.6;
+  benchJobs = [null, null, null, null];
+  particles = [];
+  floatingTexts = [];
+  lives = Math.min(3, lives + 1);
+  updateHUD();
+  levelOverlay.classList.add('hidden');
+  state = 'playing';
+  lastTime = performance.now();
+}
+
+function updateHUD() {
+  const cfg = LEVELS[currentLevel - 1];
+  scoreEl.textContent = score;
+  bestScoreEl.textContent = bestScore;
+  comboEl.textContent = `x${combo}`;
+  waveEl.textContent = `LEVEL ${currentLevel} / 3 • ${levelRepairs}/${cfg.targetRepairs}`;
+  livesEl.textContent = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+}
+
+function spawnJob() {
+  const emptyIndices = benchJobs
+    .map((job, idx) => (job === null ? idx : -1))
+    .filter((idx) => idx !== -1);
+
+  if (emptyIndices.length === 0) return;
+
+  const cfg = LEVELS[currentLevel - 1];
+  const benchIdx = emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
+  const machine = MACHINES[Math.floor(Math.random() * MACHINES.length)];
+  const isMulti = Math.random() < cfg.multiStepChance;
+  const stepsCount = isMulti ? 2 + Math.floor(Math.random() * (cfg.maxSteps - 1)) : 1;
+  const steps = [];
+  for (let i = 0; i < stepsCount; i++) {
+    steps.push(Math.floor(Math.random() * TOOLS.length));
+  }
+
+  const maxTime = cfg.maxTime;
+
+  benchJobs[benchIdx] = {
+    machine,
+    steps,
+    currentStep: 0,
+    timeLeft: maxTime,
+    maxTime
+  };
+
+  playSound('spawn');
+}
+
+function tryRepairNearby() {
+  let closestIdx = -1;
+  let closestDist = 110;
+
+  BENCHES.forEach((b, idx) => {
+    const cx = b.x + b.w / 2;
+    const cy = b.y + b.h / 2;
+    const d = Math.hypot(player.x - cx, player.y - cy);
+    if (d < closestDist && benchJobs[idx] !== null) {
+      closestDist = d;
+      closestIdx = idx;
+    }
+  });
+
+  if (closestIdx !== -1) {
+    repairBench(closestIdx);
+  }
+}
+
+function repairBench(idx) {
+  const job = benchJobs[idx];
+  if (!job) return;
+
+  const neededTool = job.steps[job.currentStep];
+  const bench = BENCHES[idx];
+  const cx = bench.x + bench.w / 2;
+  const cy = bench.y + bench.h / 2;
+
+  if (activeTool === neededTool) {
+    job.currentStep++;
+    spawnParticles(cx, cy, TOOLS[neededTool].color, 12);
+
+    if (job.currentStep >= job.steps.length) {
+      // Job complete!
+      const points = 100 * combo;
+      score += points;
+      repairsDone++;
+      levelRepairs++;
+      combo = Math.min(8, combo + 1);
+
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('rapid_repair_best', bestScore);
+      }
+
+      addFloatingText(cx, cy - 20, `+${points}`, '#4ade80');
+      benchJobs[idx] = null;
+      playSound('repair');
+      updateHUD();
+
+      const cfg = LEVELS[currentLevel - 1];
+      if (levelRepairs >= cfg.targetRepairs) {
+        if (currentLevel < LEVELS.length) {
+          state = 'levelcomplete';
+          levelTitleEl.textContent = `✅ LEVEL ${currentLevel} COMPLETE!`;
+          levelSubtitleEl.textContent = `Great work! +1 ❤️ restored. Get ready for Level ${currentLevel + 1}.`;
+          nextLevelBtn.textContent = `START LEVEL ${currentLevel + 1}`;
+          levelOverlay.classList.remove('hidden');
+        } else {
+          state = 'victory';
+          victoryScoreEl.textContent = score;
+          victoryRepairsEl.textContent = repairsDone;
+          victoryBestEl.textContent = bestScore;
+          victoryOverlay.classList.remove('hidden');
+        }
+      }
+    } else {
+      // Multi-step advance
+      job.timeLeft = Math.min(job.maxTime, job.timeLeft + 2.5);
+      addFloatingText(cx, cy - 20, 'NEXT STEP!', '#38bdf8');
+      playSound('tick');
+    }
+  } else {
+    // Wrong tool penalty
+    combo = 1;
+    job.timeLeft = Math.max(0.5, job.timeLeft - 1.2);
+    addFloatingText(cx, cy - 20, 'WRONG TOOL!', '#f87171');
+    playSound('wrong');
+    updateHUD();
+  }
+}
+
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 60 + Math.random() * 140;
+    particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.45 + Math.random() * 0.25,
+      maxLife: 0.7,
+      color,
+      size: 3 + Math.random() * 3
+    });
+  }
+}
+
+function addFloatingText(x, y, text, color) {
+  floatingTexts.push({ x, y, text, color, life: 0.9 });
+}
+
+function update(dt) {
+  if (state !== 'playing') return;
+
+  // Player Movement (Keyboard)
+  let dx = 0;
+  let dy = 0;
+  if (keys['w'] || keys['arrowup']) dy -= 1;
+  if (keys['s'] || keys['arrowdown']) dy += 1;
+  if (keys['a'] || keys['arrowleft']) dx -= 1;
+  if (keys['d'] || keys['arrowright']) dx += 1;
+
+  if (dx !== 0 || dy !== 0) {
+    hasMoved = true;
+    player.targetX = null;
+    player.targetY = null;
+    const len = Math.hypot(dx, dy);
+    player.x += (dx / len) * player.speed * dt;
+    player.y += (dy / len) * player.speed * dt;
+    player.facing = Math.atan2(dy, dx);
+  } else if (player.targetX !== null && player.targetY !== null) {
+    hasMoved = true;
+    const tdx = player.targetX - player.x;
+    const tdy = player.targetY - player.y;
+    const dist = Math.hypot(tdx, tdy);
+    if (dist > 6) {
+      player.x += (tdx / dist) * player.speed * dt;
+      player.y += (tdy / dist) * player.speed * dt;
+      player.facing = Math.atan2(tdy, tdx);
+    } else {
+      player.targetX = null;
+      player.targetY = null;
+    }
+  }
+
+  // Clamp player inside workshop
+  player.x = Math.max(30, Math.min(canvas.width - 30, player.x));
+  player.y = Math.max(30, Math.min(canvas.height - 30, player.y));
+
+  // Spawn Jobs
+  spawnTimer -= dt;
+  if (spawnTimer <= 0) {
+    spawnJob();
+    spawnTimer = LEVELS[currentLevel - 1].spawnInterval;
+  }
+
+  // Update Bench Jobs
+  benchJobs.forEach((job, idx) => {
+    if (!job) return;
+    job.timeLeft -= dt;
+    if (job.timeLeft <= 0) {
+      const bench = BENCHES[idx];
+      const cx = bench.x + bench.w / 2;
+      const cy = bench.y + bench.h / 2;
+      spawnParticles(cx, cy, '#ef4444', 18);
+      addFloatingText(cx, cy - 20, 'BROKEN!', '#ef4444');
+      benchJobs[idx] = null;
+      lives--;
+      combo = 1;
+      playSound('fail');
+      updateHUD();
+
+      if (lives <= 0) {
+        state = 'gameover';
+        finalScoreEl.textContent = score;
+        finalRepairsEl.textContent = repairsDone;
+        finalBestEl.textContent = bestScore;
+        gameoverOverlay.classList.remove('hidden');
+      }
+    }
+  });
+
+  // Update Particles
+  particles = particles.filter((p) => {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.life -= dt;
+    return p.life > 0;
+  });
+
+  // Update Floating Texts
+  floatingTexts = floatingTexts.filter((ft) => {
+    ft.y -= 35 * dt;
+    ft.life -= dt;
+    return ft.life > 0;
+  });
+}
+
+function draw() {
+  // Workshop Floor Grid
+  ctx.fillStyle = '#181d2a';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.strokeStyle = '#202738';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 45) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, canvas.height);
+    ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += 45) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+  }
+
+  // Draw Benches
+  BENCHES.forEach((b, idx) => {
+    const job = benchJobs[idx];
+    const cx = b.x + b.w / 2;
+    const cy = b.y + b.h / 2;
+    const isNear = Math.hypot(player.x - cx, player.y - cy) < 110;
+
+    // Bench Base
+    ctx.fillStyle = job ? '#273045' : '#1e2433';
+    ctx.strokeStyle = isNear && job ? '#fbbf24' : '#38435e';
+    ctx.lineWidth = isNear && job ? 3 : 2;
+    roundRect(ctx, b.x, b.y, b.w, b.h, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    if (job) {
+      const tool = TOOLS[job.steps[job.currentStep]];
+      const ratio = Math.max(0, job.timeLeft / job.maxTime);
+
+      // Machine Icon
+      ctx.font = '32px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(job.machine.icon, cx - 22, cy - 4);
+
+      // Required Tool Bubble
+      ctx.fillStyle = tool.color;
+      ctx.beginPath();
+      ctx.arc(cx + 26, cy - 6, 20, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = '22px sans-serif';
+      ctx.fillText(tool.icon, cx + 26, cy - 5);
+
+      // Multi-step indicator
+      if (job.steps.length > 1) {
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(`Step ${job.currentStep + 1}/${job.steps.length}`, cx, b.y + 14);
+      }
+
+      // Timer Bar
+      ctx.fillStyle = '#111622';
+      roundRect(ctx, b.x + 12, b.y + b.h - 16, b.w - 24, 8, 4);
+      ctx.fill();
+
+      ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#fbbf24' : '#ef4444';
+      roundRect(ctx, b.x + 12, b.y + b.h - 16, (b.w - 24) * ratio, 8, 4);
+      ctx.fill();
+    } else {
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillStyle = '#475569';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('BENCH READY', cx, cy);
+    }
+  });
+
+  // Draw Player (Mechanic)
+  ctx.save();
+  ctx.translate(player.x, player.y);
+
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0, 14, 18, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Body
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#e0f2fe';
+  ctx.stroke();
+
+  // Active Tool Held
+  const heldTool = TOOLS[activeTool];
+  ctx.font = '20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(heldTool.icon, Math.cos(player.facing) * 22, Math.sin(player.facing) * 22);
+
+  ctx.restore();
+
+  // Draw Particles
+  particles.forEach((p) => {
+    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // Draw Floating Texts
+  floatingTexts.forEach((ft) => {
+    ctx.globalAlpha = Math.max(0, ft.life);
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillStyle = ft.color;
+    ctx.textAlign = 'center';
+    ctx.fillText(ft.text, ft.x, ft.y);
+  });
+  ctx.globalAlpha = 1;
+
+  // Level 1 Training Banner
+  if (state === 'playing' && currentLevel === 1) {
+    let hint = '';
+    if (!hasMoved) {
+      hint = 'TRAINING: Move with WASD / Arrow Keys or Click anywhere';
+    } else if (levelRepairs === 0) {
+      hint = 'TRAINING: Walk to a glowing bench, pick the matching tool (1-4), and press SPACE or Click!';
+    } else {
+      const remaining = LEVELS[0].targetRepairs - levelRepairs;
+      hint = `TRAINING: Great job! Repair ${remaining} more machine${remaining === 1 ? '' : 's'} to finish Level 1`;
+    }
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    roundRect(ctx, 90, 16, canvas.width - 180, 34, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillStyle = '#e0f2fe';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(hint, canvas.width / 2, 33);
+  }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function gameLoop(timestamp) {
+  const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+  lastTime = timestamp;
+
+  update(dt);
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+lastTime = performance.now();
+requestAnimationFrame(gameLoop);

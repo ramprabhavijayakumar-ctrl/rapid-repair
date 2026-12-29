@@ -313,6 +313,16 @@ function setupLevelEnvironment(lvl) {
       { x: 450, y: 120, w: 24, h: 64, vx: 0, vy: 110, minY: 80, maxY: 410 }
     );
   }
+  if (lvl >= 3) {
+    // Advanced Level 3 obstacles & extra fast blocker
+    obstacles.push(
+      { x: 130, y: 265, w: 46, h: 46 },
+      { x: 724, y: 265, w: 46, h: 46 }
+    );
+    blockers.push(
+      { x: 260, y: 265, w: 72, h: 22, vx: -165, vy: 0, minX: 180, maxX: 650 }
+    );
+  }
 }
 
 function startNextLevel() {
@@ -1056,6 +1066,20 @@ function draw() {
 
     ctx.font = 'bold 12px sans-serif';
     ctx.fillStyle = '#fef3c7';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(hudText, canvas.width / 2, 31);
+  } else if (state === 'playing' && currentLevel === 3) {
+    const hudText = `LEVEL 3 FINAL:   ☐ Repair ${levelRepairs}/${LEVELS[2].targetRepairs} Machines   |   Wave ${attackWave}   •   Survive the Overload!`;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    roundRect(ctx, 70, 14, canvas.width - 140, 34, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillStyle = '#fecaca';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(hudText, canvas.width / 2, 31);

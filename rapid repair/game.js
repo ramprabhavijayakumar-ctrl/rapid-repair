@@ -111,9 +111,9 @@ const BENCHES = [
 ];
 
 const LEVELS = [
-  { level: 1, name: 'Training', targetRepairs: 4, spawnInterval: 4.2, maxTime: 20.0, multiStepChance: 0, maxSteps: 1, maxEnemies: 0, enemySpeed: 0 },
-  { level: 2, name: 'Master Mechanic', targetRepairs: 12, spawnInterval: 2.3, maxTime: 9.0, multiStepChance: 0.35, maxSteps: 2, maxEnemies: 2, enemySpeed: 75 },
-  { level: 3, name: 'Workshop Overload', targetRepairs: 15, spawnInterval: 1.7, maxTime: 7.5, multiStepChance: 0.55, maxSteps: 3, maxEnemies: 3, enemySpeed: 95 }
+  { level: 1, name: 'Training', targetRepairs: 4, spawnInterval: 4.2, maxTime: 20.0, multiStepChance: 0, maxSteps: 1, maxEnemies: 0, enemySpeed: 0, repairRate: 160 },
+  { level: 2, name: 'Master Mechanic', targetRepairs: 12, spawnInterval: 2.2, maxTime: 8.5, multiStepChance: 0.5, maxSteps: 2, maxEnemies: 2, enemySpeed: 75, repairRate: 120 },
+  { level: 3, name: 'Workshop Overload', targetRepairs: 15, spawnInterval: 1.7, maxTime: 7.5, multiStepChance: 0.65, maxSteps: 3, maxEnemies: 3, enemySpeed: 95, repairRate: 110 }
 ];
 
 // Game State
@@ -151,6 +151,8 @@ let shakeTime = 0;
 const keys = {};
 let benchJobs = [null, null, null, null];
 let enemies = [];
+let obstacles = [];
+let blockers = [];
 let enemySpawnTimer = 2.0;
 let particles = [];
 let rings = [];
@@ -285,12 +287,30 @@ function startGame() {
   lastTime = performance.now();
 }
 
+function setupLevelEnvironment(lvl) {
+  obstacles = [];
+  blockers = [];
+  if (lvl >= 2) {
+    // Static crates/pillars
+    obstacles.push(
+      { x: 425, y: 175, w: 50, h: 50 },
+      { x: 425, y: 365, w: 50, h: 50 }
+    );
+    // Moving blockers
+    blockers.push(
+      { x: 380, y: 280, w: 64, h: 24, vx: 130, vy: 0, minX: 160, maxX: 676 },
+      { x: 450, y: 120, w: 24, h: 64, vx: 0, vy: 110, minY: 80, maxY: 410 }
+    );
+  }
+}
+
 function startNextLevel() {
   currentLevel++;
   levelRepairs = 0;
   spawnTimer = 0.6;
   benchJobs = [null, null, null, null];
   enemies = [];
+  setupLevelEnvironment(currentLevel);
   enemySpawnTimer = 2.5;
   particles = [];
   floatingTexts = [];
@@ -371,7 +391,8 @@ function repairBench(idx, dt = 0.25) {
   const cy = bench.y + bench.h / 2;
 
   if (activeTool === neededTool) {
-    job.repairProgress = Math.min(100, job.repairProgress + 160 * dt);
+    const rate = LEVELS[currentLevel - 1].repairRate;
+    job.repairProgress = Math.min(100, job.repairProgress + rate * dt);
     if (Math.random() < 0.35) {
       spawnParticles(cx, cy, TOOLS[neededTool].color, 3);
     }
@@ -530,8 +551,8 @@ function update(dt) {
   player.x = Math.max(30, Math.min(canvas.width - 30, player.x));
   player.y = Math.max(30, Math.min(canvas.height - 30, player.y));
 
-  // Solid Bench Collision (smooth push-out)
-  BENCHES.forEach((b) => {
+  // Solid Bench & Obstacle Collision (smooth push-out)
+  [...BENCHES, ...obstacles].forEach((b) => {
     const closestX = Math.max(b.x, Math.min(player.x, b.x + b.w));
     const closestY = Math.max(b.y, Math.min(player.y, b.y + b.h));
     const cdx = player.x - closestX;
@@ -541,6 +562,36 @@ function update(dt) {
       const overlap = player.radius - cdist;
       player.x += (cdx / cdist) * overlap;
       player.y += (cdy / cdist) * overlap;
+    }
+  });
+
+  // Moving Blockers (Level 2+)
+  blockers.forEach((bl) => {
+    bl.x += bl.vx * dt;
+    bl.y += bl.vy * dt;
+    if (bl.vx !== 0 && (bl.x < bl.minX || bl.x > bl.maxX)) {
+      bl.vx *= -1;
+      bl.x = Math.max(bl.minX, Math.min(bl.maxX, bl.x));
+    }
+    if (bl.vy !== 0 && (bl.y < bl.minY || bl.y > bl.maxY)) {
+      bl.vy *= -1;
+      bl.y = Math.max(bl.minY, Math.min(bl.maxY, bl.y));
+    }
+
+    const closestX = Math.max(bl.x, Math.min(player.x, bl.x + bl.w));
+    const closestY = Math.max(bl.y, Math.min(player.y, bl.y + bl.h));
+    const cdx = player.x - closestX;
+    const cdy = player.y - closestY;
+    const cdist = Math.hypot(cdx, cdy);
+    if (cdist < player.radius && cdist > 0) {
+      const overlap = player.radius - cdist + 4;
+      player.x += (cdx / cdist) * overlap;
+      player.y += (cdy / cdist) * overlap;
+      if (player.hitFlash <= 0) {
+        player.hitFlash = 0.15;
+        shakeTime = 0.08;
+        playSound('tick');
+      }
     }
   });
 
@@ -715,6 +766,36 @@ function draw() {
     ctx.lineTo(canvas.width, y);
     ctx.stroke();
   }
+
+  // Draw Static Obstacles (Level 2+)
+  obstacles.forEach((ob) => {
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    roundRect(ctx, ob.x, ob.y, ob.w, ob.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('📦', ob.x + ob.w / 2, ob.y + ob.h / 2 + 1);
+  });
+
+  // Draw Moving Blockers (Level 2+)
+  blockers.forEach((bl) => {
+    ctx.fillStyle = '#b45309';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    roundRect(ctx, bl.x, bl.y, bl.w, bl.h, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🚧', bl.x + bl.w / 2, bl.y + bl.h / 2 + 1);
+  });
 
   // Draw Benches
   BENCHES.forEach((b, idx) => {

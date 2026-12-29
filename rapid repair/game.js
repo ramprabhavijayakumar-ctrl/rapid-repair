@@ -133,12 +133,18 @@ let lastTime = 0;
 const player = {
   x: 450,
   y: 280,
+  vx: 0,
+  vy: 0,
   radius: 20,
-  speed: 290,
+  speed: 310,
   targetX: null,
   targetY: null,
-  facing: 0
+  facing: 0,
+  isRepairing: false,
+  hitFlash: 0
 };
+
+let shakeTime = 0;
 
 const keys = {};
 let benchJobs = [null, null, null, null];
@@ -151,25 +157,31 @@ bestScoreEl.textContent = bestScore;
 
 // Input Handling
 window.addEventListener('keydown', (e) => {
-  keys[e.key.toLowerCase()] = true;
+  const key = e.key.toLowerCase();
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
+    e.preventDefault();
+  }
+  keys[key] = true;
 
   if (['1', '2', '3', '4'].includes(e.key)) {
     selectTool(Number(e.key) - 1);
   }
 
-  if (e.key.toLowerCase() === 'p' || e.key === 'Escape') {
-    if (state === 'playing') togglePause();
-    else if (state === 'paused') togglePause();
+  if (key === 'p' || e.key === 'Escape') {
+    if (state === 'playing' || state === 'paused') togglePause();
   }
 
-  if ((e.key === ' ' || e.key.toLowerCase() === 'e') && state === 'playing') {
-    e.preventDefault();
+  if ((e.key === ' ' || key === 'e') && state === 'playing') {
     tryRepairNearby();
   }
 });
 
 window.addEventListener('keyup', (e) => {
   keys[e.key.toLowerCase()] = false;
+});
+
+window.addEventListener('blur', () => {
+  Object.keys(keys).forEach((k) => { keys[k] = false; });
 });
 
 canvas.addEventListener('mousedown', (e) => {
@@ -456,7 +468,11 @@ function addFloatingText(x, y, text, color) {
 function update(dt) {
   if (state !== 'playing') return;
 
-  // Player Movement (Keyboard)
+  if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+  if (player.hitFlash > 0) player.hitFlash = Math.max(0, player.hitFlash - dt);
+  player.isRepairing = false;
+
+  // Player Movement (Smooth Acceleration + Keyboard / Mouse)
   let dx = 0;
   let dy = 0;
   if (keys['w'] || keys['arrowup']) dy -= 1;
@@ -464,13 +480,16 @@ function update(dt) {
   if (keys['a'] || keys['arrowleft']) dx -= 1;
   if (keys['d'] || keys['arrowright']) dx += 1;
 
+  let targetVx = 0;
+  let targetVy = 0;
+
   if (dx !== 0 || dy !== 0) {
     hasMoved = true;
     player.targetX = null;
     player.targetY = null;
     const len = Math.hypot(dx, dy);
-    player.x += (dx / len) * player.speed * dt;
-    player.y += (dy / len) * player.speed * dt;
+    targetVx = (dx / len) * player.speed;
+    targetVy = (dy / len) * player.speed;
     player.facing = Math.atan2(dy, dx);
   } else if (player.targetX !== null && player.targetY !== null) {
     hasMoved = true;
@@ -478,8 +497,8 @@ function update(dt) {
     const tdy = player.targetY - player.y;
     const dist = Math.hypot(tdx, tdy);
     if (dist > 6) {
-      player.x += (tdx / dist) * player.speed * dt;
-      player.y += (tdy / dist) * player.speed * dt;
+      targetVx = (tdx / dist) * player.speed;
+      targetVy = (tdy / dist) * player.speed;
       player.facing = Math.atan2(tdy, tdx);
     } else {
       player.targetX = null;
@@ -487,9 +506,29 @@ function update(dt) {
     }
   }
 
+  const accel = 16;
+  player.vx += (targetVx - player.vx) * Math.min(1, accel * dt);
+  player.vy += (targetVy - player.vy) * Math.min(1, accel * dt);
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
   // Clamp player inside workshop
   player.x = Math.max(30, Math.min(canvas.width - 30, player.x));
   player.y = Math.max(30, Math.min(canvas.height - 30, player.y));
+
+  // Solid Bench Collision (smooth push-out)
+  BENCHES.forEach((b) => {
+    const closestX = Math.max(b.x, Math.min(player.x, b.x + b.w));
+    const closestY = Math.max(b.y, Math.min(player.y, b.y + b.h));
+    const cdx = player.x - closestX;
+    const cdy = player.y - closestY;
+    const cdist = Math.hypot(cdx, cdy);
+    if (cdist < player.radius && cdist > 0) {
+      const overlap = player.radius - cdist;
+      player.x += (cdx / cdist) * overlap;
+      player.y += (cdy / cdist) * overlap;
+    }
+  });
 
   // Spawn Jobs
   spawnTimer -= dt;
@@ -553,14 +592,20 @@ function update(dt) {
       }
     }
 
-    // Player can bump enemies away slightly
+    // Player can bump enemies away with collision feedback
     const pdx = enemy.x - player.x;
     const pdy = enemy.y - player.y;
     const pdist = Math.hypot(pdx, pdy);
     if (pdist < player.radius + enemy.radius && pdist > 0) {
-      const push = (player.radius + enemy.radius - pdist) + 2;
+      const push = (player.radius + enemy.radius - pdist) + 6;
       enemy.x += (pdx / pdist) * push;
       enemy.y += (pdy / pdist) * push;
+      if (player.hitFlash <= 0) {
+        player.hitFlash = 0.2;
+        shakeTime = 0.1;
+        spawnParticles((player.x + enemy.x) / 2, (player.y + enemy.y) / 2, '#fca5a5', 5);
+        playSound('tick');
+      }
     }
   });
 
@@ -578,6 +623,7 @@ function update(dt) {
       }
     });
     if (closestIdx !== -1 && activeTool === benchJobs[closestIdx].steps[benchJobs[closestIdx].currentStep]) {
+      player.isRepairing = true;
       repairBench(closestIdx, dt);
     }
   }
@@ -626,6 +672,11 @@ function update(dt) {
 }
 
 function draw() {
+  ctx.save();
+  if (shakeTime > 0) {
+    ctx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
+  }
+
   // Workshop Floor Grid
   ctx.fillStyle = '#181d2a';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -725,7 +776,7 @@ function draw() {
   ctx.fill();
 
   // Body
-  ctx.fillStyle = '#38bdf8';
+  ctx.fillStyle = player.hitFlash > 0 ? '#f87171' : '#38bdf8';
   ctx.beginPath();
   ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
   ctx.fill();
@@ -733,12 +784,14 @@ function draw() {
   ctx.strokeStyle = '#e0f2fe';
   ctx.stroke();
 
-  // Active Tool Held
+  // Active Tool Held (with swing animation when repairing)
   const heldTool = TOOLS[activeTool];
+  const swing = player.isRepairing ? Math.sin(performance.now() * 0.025) * 0.6 : 0;
+  const toolAngle = player.facing + swing;
   ctx.font = '20px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(heldTool.icon, Math.cos(player.facing) * 22, Math.sin(player.facing) * 22);
+  ctx.fillText(heldTool.icon, Math.cos(toolAngle) * 24, Math.sin(toolAngle) * 24);
 
   ctx.restore();
 
@@ -813,6 +866,8 @@ function draw() {
     ctx.textBaseline = 'middle';
     ctx.fillText(hint, canvas.width / 2, 33);
   }
+
+  ctx.restore();
 }
 
 function roundRect(ctx, x, y, w, h, r) {

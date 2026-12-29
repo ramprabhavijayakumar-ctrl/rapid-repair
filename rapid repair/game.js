@@ -393,6 +393,8 @@ function repairBench(idx, dt = 0.25) {
   if (activeTool === neededTool) {
     const rate = LEVELS[currentLevel - 1].repairRate;
     job.repairProgress = Math.min(100, job.repairProgress + rate * dt);
+    job.health = Math.min(100, job.health + 22 * dt);
+    job.timeLeft = (job.health / 100) * job.maxTime;
     if (Math.random() < 0.35) {
       spawnParticles(cx, cy, TOOLS[neededTool].color, 3);
     }
@@ -450,8 +452,8 @@ function repairBench(idx, dt = 0.25) {
   } else {
     // Wrong tool penalty
     combo = 1;
-    job.health = Math.max(5, job.health - 12);
-    job.timeLeft = Math.max(0.5, job.timeLeft - 1.2);
+    job.health = Math.max(0, job.health - 15);
+    job.timeLeft = (job.health / 100) * job.maxTime;
     addFloatingText(cx, cy - 20, 'WRONG TOOL!', '#f87171');
     playSound('wrong');
     updateHUD();
@@ -693,30 +695,28 @@ function update(dt) {
     }
   }
 
-  // Update Bench Jobs
+  // Update Bench Jobs (Machine Damage & Health)
   benchJobs.forEach((job, idx) => {
     if (!job) return;
     job.timeLeft -= dt;
     job.health = Math.max(0, (job.timeLeft / job.maxTime) * 100);
-    if (job.timeLeft <= 0) {
+    if (job.health <= 0 || job.timeLeft <= 0) {
       const bench = BENCHES[idx];
       const cx = bench.x + bench.w / 2;
       const cy = bench.y + bench.h / 2;
-      spawnParticles(cx, cy, '#ef4444', 18);
-      addFloatingText(cx, cy - 20, 'BROKEN!', '#ef4444');
+      spawnParticles(cx, cy, '#ef4444', 24);
+      addFloatingText(cx, cy - 20, 'MACHINE DESTROYED!', '#ef4444');
       benchJobs[idx] = null;
-      lives--;
+      lives = 0;
       combo = 1;
       playSound('fail');
       updateHUD();
 
-      if (lives <= 0) {
-        state = 'gameover';
-        finalScoreEl.textContent = score;
-        finalRepairsEl.textContent = repairsDone;
-        finalBestEl.textContent = bestScore;
-        gameoverOverlay.classList.remove('hidden');
-      }
+      state = 'gameover';
+      finalScoreEl.textContent = score;
+      finalRepairsEl.textContent = repairsDone;
+      finalBestEl.textContent = bestScore;
+      gameoverOverlay.classList.remove('hidden');
     }
   });
 

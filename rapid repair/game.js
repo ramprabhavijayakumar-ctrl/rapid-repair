@@ -111,9 +111,9 @@ const BENCHES = [
 ];
 
 const LEVELS = [
-  { level: 1, name: 'Training', targetRepairs: 4, spawnInterval: 4.2, maxTime: 20.0, multiStepChance: 0, maxSteps: 1, maxEnemies: 0, enemySpeed: 0, repairRate: 160 },
-  { level: 2, name: 'Master Mechanic', targetRepairs: 12, spawnInterval: 2.2, maxTime: 8.5, multiStepChance: 0.5, maxSteps: 2, maxEnemies: 2, enemySpeed: 75, repairRate: 120 },
-  { level: 3, name: 'Workshop Overload', targetRepairs: 15, spawnInterval: 1.7, maxTime: 7.5, multiStepChance: 0.65, maxSteps: 3, maxEnemies: 3, enemySpeed: 95, repairRate: 110 }
+  { level: 1, name: 'Training', targetRepairs: 4, spawnInterval: 4.2, maxTime: 20.0, multiStepChance: 0, maxSteps: 1, maxEnemies: 0, enemySpeed: 0, enemyDamage: 0, repairRate: 160 },
+  { level: 2, name: 'Master Mechanic', targetRepairs: 12, spawnInterval: 2.0, maxTime: 8.0, multiStepChance: 0.5, maxSteps: 2, maxEnemies: 2, enemySpeed: 105, enemyDamage: 0.95, repairRate: 120 },
+  { level: 3, name: 'Workshop Overload', targetRepairs: 15, spawnInterval: 1.5, maxTime: 7.0, multiStepChance: 0.65, maxSteps: 3, maxEnemies: 3, enemySpeed: 130, enemyDamage: 1.15, repairRate: 110 }
 ];
 
 // Game State
@@ -608,7 +608,7 @@ function update(dt) {
     enemySpawnTimer -= dt;
     if (enemySpawnTimer <= 0) {
       spawnEnemy();
-      enemySpawnTimer = 4.5;
+      enemySpawnTimer = currentLevel === 2 ? 3.5 : 3.0;
     }
   }
 
@@ -639,7 +639,7 @@ function update(dt) {
         enemy.y += (dy / dist) * enemy.speed * dt;
       } else {
         // Attack the machine while player can still repair it
-        benchJobs[targetBench.idx].timeLeft -= 0.75 * dt;
+        benchJobs[targetBench.idx].timeLeft -= cfg.enemyDamage * dt;
         enemy.attackCooldown -= dt;
         if (enemy.attackCooldown <= 0) {
           spawnParticles(targetBench.cx, targetBench.cy, '#ef4444', 3);
@@ -662,7 +662,7 @@ function update(dt) {
     const pdy = enemy.y - player.y;
     const pdist = Math.hypot(pdx, pdy);
     if (pdist < player.radius + enemy.radius && pdist > 0) {
-      const push = (player.radius + enemy.radius - pdist) + 6;
+      const push = (player.radius + enemy.radius - pdist) + 14;
       enemy.x += (pdx / pdist) * push;
       enemy.y += (pdy / pdist) * push;
       if (player.hitFlash <= 0) {

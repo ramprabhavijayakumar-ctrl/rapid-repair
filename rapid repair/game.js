@@ -111,9 +111,9 @@ const BENCHES = [
 ];
 
 const LEVELS = [
-  { level: 1, targetRepairs: 8, spawnInterval: 3.1, maxTime: 11.0, multiStepChance: 0, maxSteps: 1 },
-  { level: 2, targetRepairs: 12, spawnInterval: 2.3, maxTime: 9.0, multiStepChance: 0.35, maxSteps: 2 },
-  { level: 3, targetRepairs: 15, spawnInterval: 1.7, maxTime: 7.5, multiStepChance: 0.55, maxSteps: 3 }
+  { level: 1, name: 'Training', targetRepairs: 4, spawnInterval: 4.2, maxTime: 20.0, multiStepChance: 0, maxSteps: 1 },
+  { level: 2, name: 'Master Mechanic', targetRepairs: 12, spawnInterval: 2.3, maxTime: 9.0, multiStepChance: 0.35, maxSteps: 2 },
+  { level: 3, name: 'Workshop Overload', targetRepairs: 15, spawnInterval: 1.7, maxTime: 7.5, multiStepChance: 0.55, maxSteps: 3 }
 ];
 
 // Game State
@@ -125,6 +125,7 @@ let lives = 3;
 let repairsDone = 0;
 let levelRepairs = 0;
 let currentLevel = 1;
+let hasMoved = false;
 let activeTool = 0;
 let spawnTimer = 0;
 let lastTime = 0;
@@ -237,6 +238,7 @@ function startGame() {
   repairsDone = 0;
   levelRepairs = 0;
   currentLevel = 1;
+  hasMoved = false;
   spawnTimer = 0.6;
   benchJobs = [null, null, null, null];
   particles = [];
@@ -424,6 +426,7 @@ function update(dt) {
   if (keys['d'] || keys['arrowright']) dx += 1;
 
   if (dx !== 0 || dy !== 0) {
+    hasMoved = true;
     player.targetX = null;
     player.targetY = null;
     const len = Math.hypot(dx, dy);
@@ -431,6 +434,7 @@ function update(dt) {
     player.y += (dy / len) * player.speed * dt;
     player.facing = Math.atan2(dy, dx);
   } else if (player.targetX !== null && player.targetY !== null) {
+    hasMoved = true;
     const tdx = player.targetX - player.x;
     const tdy = player.targetY - player.y;
     const dist = Math.hypot(tdx, tdy);
@@ -622,6 +626,32 @@ function draw() {
     ctx.fillText(ft.text, ft.x, ft.y);
   });
   ctx.globalAlpha = 1;
+
+  // Level 1 Training Banner
+  if (state === 'playing' && currentLevel === 1) {
+    let hint = '';
+    if (!hasMoved) {
+      hint = 'TRAINING: Move with WASD / Arrow Keys or Click anywhere';
+    } else if (levelRepairs === 0) {
+      hint = 'TRAINING: Walk to a glowing bench, pick the matching tool (1-4), and press SPACE or Click!';
+    } else {
+      const remaining = LEVELS[0].targetRepairs - levelRepairs;
+      hint = `TRAINING: Great job! Repair ${remaining} more machine${remaining === 1 ? '' : 's'} to finish Level 1`;
+    }
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    roundRect(ctx, 90, 16, canvas.width - 180, 34, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillStyle = '#e0f2fe';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(hint, canvas.width / 2, 33);
+  }
 }
 
 function roundRect(ctx, x, y, w, h, r) {

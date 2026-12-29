@@ -839,10 +839,12 @@ function draw() {
   });
 
   // Draw Moving Blockers (Level 2+)
+  const pulse = 0.7 + 0.3 * Math.sin(performance.now() * 0.008);
   blockers.forEach((bl) => {
+    ctx.save();
     ctx.fillStyle = '#b45309';
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(251, 191, 36, ${pulse})`;
+    ctx.lineWidth = 2.5;
     roundRect(ctx, bl.x, bl.y, bl.w, bl.h, 6);
     ctx.fill();
     ctx.stroke();
@@ -851,6 +853,7 @@ function draw() {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('🚧', bl.x + bl.w / 2, bl.y + bl.h / 2 + 1);
+    ctx.restore();
   });
 
   // Draw Benches
@@ -867,6 +870,14 @@ function draw() {
     roundRect(ctx, b.x, b.y, b.w, b.h, 12);
     ctx.fill();
     ctx.stroke();
+
+    // Active Repair Pulse Ring
+    if (isNear && job && player.isRepairing) {
+      ctx.strokeStyle = `rgba(56, 189, 248, ${0.4 + 0.4 * Math.sin(performance.now() * 0.02)})`;
+      ctx.lineWidth = 4;
+      roundRect(ctx, b.x - 4, b.y - 4, b.w + 8, b.h + 8, 14);
+      ctx.stroke();
+    }
 
     if (job) {
       const activeComp = job.components.find((c) => !c.repaired) || job.components[0];
@@ -957,13 +968,14 @@ function draw() {
   ctx.restore();
 
   // Draw Enemies
+  const enemyBob = Math.sin(performance.now() * 0.01) * 2.5;
   enemies.forEach((enemy) => {
     ctx.save();
-    ctx.translate(enemy.x, enemy.y);
+    ctx.translate(enemy.x, enemy.y + enemyBob);
 
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
+    ctx.fillStyle = `rgba(239, 68, 68, ${0.2 + 0.15 * Math.sin(performance.now() * 0.012)})`;
     ctx.beginPath();
-    ctx.arc(0, 0, enemy.radius + 4, 0, Math.PI * 2);
+    ctx.arc(0, 0, enemy.radius + 5, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = '#dc2626';

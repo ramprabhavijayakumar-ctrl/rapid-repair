@@ -93,6 +93,27 @@ body {
   letter-spacing: 2px;
 }
 
+.energy-box {
+  min-width: 90px;
+}
+
+.energy-bar-bg {
+  width: 90px;
+  height: 10px;
+  background: #111622;
+  border: 1px solid #38435e;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.energy-bar-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #22c55e);
+  transition: width 0.08s linear;
+}
+
 .icon-btn {
   background: #2b3347;
   border: 1px solid #3d4863;

@@ -7,6 +7,7 @@ const bestScoreEl = document.getElementById('best-score');
 const comboEl = document.getElementById('combo');
 const waveEl = document.getElementById('wave-label');
 const livesEl = document.getElementById('lives');
+const energyBarEl = document.getElementById('energy-bar');
 const startOverlay = document.getElementById('start-overlay');
 const pauseOverlay = document.getElementById('pause-overlay');
 const levelOverlay = document.getElementById('level-overlay');
@@ -123,6 +124,8 @@ let bestScore = Number(localStorage.getItem('rapid_repair_best') || 0);
 let unlockedLevel = Number(localStorage.getItem('rapid_repair_unlocked') || 1);
 let combo = 1;
 let lives = 3;
+let energy = 100;
+const MAX_ENERGY = 100;
 let repairsDone = 0;
 let levelRepairs = 0;
 let currentLevel = 1;
@@ -257,6 +260,7 @@ function startGame() {
   score = 0;
   combo = 1;
   lives = 3;
+  energy = MAX_ENERGY;
   repairsDone = 0;
   levelRepairs = 0;
   currentLevel = 1;
@@ -321,6 +325,7 @@ function startNextLevel() {
   particles = [];
   floatingTexts = [];
   lives = Math.min(3, lives + 1);
+  energy = MAX_ENERGY;
   updateHUD();
   levelOverlay.classList.add('hidden');
   state = 'playing';
@@ -334,6 +339,10 @@ function updateHUD() {
   comboEl.textContent = `x${combo}`;
   waveEl.textContent = `LEVEL ${currentLevel} / 3 • ${levelRepairs}/${cfg.targetRepairs}`;
   livesEl.textContent = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+  if (energyBarEl) {
+    energyBarEl.style.width = `${Math.max(0, Math.min(100, energy))}%`;
+    energyBarEl.style.background = energy > 30 ? 'linear-gradient(90deg, #38bdf8, #22c55e)' : '#ef4444';
+  }
 }
 
 function spawnJob() {
@@ -405,6 +414,12 @@ function repairBench(idx, dt = 0.25) {
   const cy = bench.y + bench.h / 2;
 
   if (activeTool === neededTool) {
+    if (energy < 2) {
+      addFloatingText(cx, cy - 20, 'LOW ENERGY!', '#f87171');
+      playSound('wrong');
+      return;
+    }
+    energy = Math.max(0, energy - 22 * dt);
     const rate = LEVELS[currentLevel - 1].repairRate;
     activeComp.progress = Math.min(100, activeComp.progress + rate * dt);
     activeComp.health = Math.min(100, activeComp.health + 22 * dt);
@@ -427,6 +442,7 @@ function repairBench(idx, dt = 0.25) {
         score += points;
         repairsDone++;
         levelRepairs++;
+        energy = Math.min(MAX_ENERGY, energy + 15);
         combo = Math.min(8, combo + 1);
 
         if (score > bestScore) {
@@ -725,7 +741,11 @@ function update(dt) {
     }
   }
 
-  // Update Bench Jobs (Machine Damage & Health)
+  // Passive Energy Recovery when not repairing
+  if (!player.isRepairing) {
+    energy = Math.min(MAX_ENERGY, energy + 16 * dt);
+  }
+  updateHUD();
   benchJobs.forEach((job, idx) => {
     if (!job) return;
     job.timeLeft -= dt;

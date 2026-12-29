@@ -342,19 +342,24 @@ function spawnJob() {
   const machine = MACHINES[Math.floor(Math.random() * MACHINES.length)];
   const isMulti = Math.random() < cfg.multiStepChance;
   const stepsCount = isMulti ? 2 + Math.floor(Math.random() * (cfg.maxSteps - 1)) : 1;
-  const steps = [];
+  const compNames = ['Core', 'Wiring', 'Cooling'];
+  const components = [];
   for (let i = 0; i < stepsCount; i++) {
-    steps.push(Math.floor(Math.random() * TOOLS.length));
+    components.push({
+      name: compNames[i % compNames.length],
+      tool: Math.floor(Math.random() * TOOLS.length),
+      health: 100,
+      progress: 0,
+      repaired: false
+    });
   }
 
   const maxTime = cfg.maxTime;
 
   benchJobs[benchIdx] = {
     machine,
-    steps,
-    currentStep: 0,
+    components,
     health: 100,
-    repairProgress: 0,
     timeLeft: maxTime,
     maxTime
   };
@@ -385,27 +390,32 @@ function repairBench(idx, dt = 0.25) {
   const job = benchJobs[idx];
   if (!job) return;
 
-  const neededTool = job.steps[job.currentStep];
+  const activeComp = job.components.find((c) => !c.repaired);
+  if (!activeComp) return;
+
+  const neededTool = activeComp.tool;
   const bench = BENCHES[idx];
   const cx = bench.x + bench.w / 2;
   const cy = bench.y + bench.h / 2;
 
   if (activeTool === neededTool) {
     const rate = LEVELS[currentLevel - 1].repairRate;
-    job.repairProgress = Math.min(100, job.repairProgress + rate * dt);
+    activeComp.progress = Math.min(100, activeComp.progress + rate * dt);
+    activeComp.health = Math.min(100, activeComp.health + 22 * dt);
     job.health = Math.min(100, job.health + 22 * dt);
     job.timeLeft = (job.health / 100) * job.maxTime;
     if (Math.random() < 0.35) {
       spawnParticles(cx, cy, TOOLS[neededTool].color, 3);
     }
 
-    if (job.repairProgress >= 100) {
-      job.currentStep++;
-      job.repairProgress = 0;
+    if (activeComp.progress >= 100) {
+      activeComp.repaired = true;
+      activeComp.health = 100;
       job.health = Math.min(100, job.health + 25);
       spawnParticles(cx, cy, TOOLS[neededTool].color, 12);
 
-      if (job.currentStep >= job.steps.length) {
+      const allRepaired = job.components.every((c) => c.repaired);
+      if (allRepaired) {
         // Job complete!
         const points = 100 * combo;
         score += points;
@@ -443,15 +453,16 @@ function repairBench(idx, dt = 0.25) {
           }
         }
       } else {
-        // Multi-step advance
+        // Next component
         job.timeLeft = Math.min(job.maxTime, job.timeLeft + 2.5);
-        addFloatingText(cx, cy - 20, 'NEXT STEP!', '#38bdf8');
+        addFloatingText(cx, cy - 20, 'COMPONENT FIXED!', '#38bdf8');
         playSound('tick');
       }
     }
   } else {
     // Wrong tool penalty
     combo = 1;
+    activeComp.health = Math.max(0, activeComp.health - 15);
     job.health = Math.max(0, job.health - 15);
     job.timeLeft = (job.health / 100) * job.maxTime;
     addFloatingText(cx, cy - 20, 'WRONG TOOL!', '#f87171');
@@ -689,9 +700,12 @@ function update(dt) {
         closestIdx = idx;
       }
     });
-    if (closestIdx !== -1 && activeTool === benchJobs[closestIdx].steps[benchJobs[closestIdx].currentStep]) {
-      player.isRepairing = true;
-      repairBench(closestIdx, dt);
+    if (closestIdx !== -1) {
+      const activeComp = benchJobs[closestIdx].components.find((c) => !c.repaired);
+      if (activeComp && activeTool === activeComp.tool) {
+        player.isRepairing = true;
+        repairBench(closestIdx, dt);
+      }
     }
   }
 
@@ -813,50 +827,54 @@ function draw() {
     ctx.stroke();
 
     if (job) {
-      const tool = TOOLS[job.steps[job.currentStep]];
+      const activeComp = job.components.find((c) => !c.repaired) || job.components[0];
+      const tool = TOOLS[activeComp.tool];
       const ratio = Math.max(0, job.timeLeft / job.maxTime);
 
       // Machine Icon
       ctx.font = '32px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(job.machine.icon, cx - 22, cy - 4);
+      ctx.fillText(job.machine.icon, cx - 22, cy - 6);
 
       // Required Tool Bubble
       ctx.fillStyle = tool.color;
       ctx.beginPath();
-      ctx.arc(cx + 26, cy - 6, 20, 0, Math.PI * 2);
+      ctx.arc(cx + 26, cy - 8, 19, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.font = '22px sans-serif';
-      ctx.fillText(tool.icon, cx + 26, cy - 5);
+      ctx.font = '20px sans-serif';
+      ctx.fillText(tool.icon, cx + 26, cy - 7);
 
-      // Multi-step indicator
-      if (job.steps.length > 1) {
-        ctx.font = 'bold 11px sans-serif';
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fillText(`Step ${job.currentStep + 1}/${job.steps.length}`, cx, b.y + 14);
-      }
+      // Component Status & Individual Bars
+      const compCount = job.components.length;
+      const barAreaW = b.w - 24;
+      const segW = (barAreaW - (compCount - 1) * 4) / compCount;
 
-      // Machine Health Bar
-      ctx.fillStyle = '#111622';
-      roundRect(ctx, b.x + 12, b.y + b.h - 22, b.w - 24, 7, 3);
-      ctx.fill();
-
-      ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#fbbf24' : '#ef4444';
-      roundRect(ctx, b.x + 12, b.y + b.h - 22, (b.w - 24) * ratio, 7, 3);
-      ctx.fill();
-
-      // Repair Progress Bar
-      ctx.fillStyle = '#111622';
-      roundRect(ctx, b.x + 12, b.y + b.h - 12, b.w - 24, 6, 3);
-      ctx.fill();
-
-      if (job.repairProgress > 0) {
-        ctx.fillStyle = '#38bdf8';
-        roundRect(ctx, b.x + 12, b.y + b.h - 12, (b.w - 24) * (job.repairProgress / 100), 6, 3);
+      job.components.forEach((comp, cIdx) => {
+        const sx = b.x + 12 + cIdx * (segW + 4);
+        // Component Health
+        ctx.fillStyle = '#111622';
+        roundRect(ctx, sx, b.y + b.h - 22, segW, 6, 3);
         ctx.fill();
-      }
+
+        const compHealthRatio = Math.max(0, Math.min(1, (comp.health / 100) * ratio));
+        ctx.fillStyle = comp.repaired ? '#22c55e' : ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#fbbf24' : '#ef4444';
+        roundRect(ctx, sx, b.y + b.h - 22, segW * (comp.repaired ? 1 : compHealthRatio), 6, 3);
+        ctx.fill();
+
+        // Component Repair Progress
+        ctx.fillStyle = '#111622';
+        roundRect(ctx, sx, b.y + b.h - 13, segW, 6, 3);
+        ctx.fill();
+
+        const prog = comp.repaired ? 1 : comp.progress / 100;
+        if (prog > 0) {
+          ctx.fillStyle = comp.repaired ? '#4ade80' : '#38bdf8';
+          roundRect(ctx, sx, b.y + b.h - 13, segW * prog, 6, 3);
+          ctx.fill();
+        }
+      });
     } else {
       ctx.font = 'bold 12px sans-serif';
       ctx.fillStyle = '#475569';

@@ -111,9 +111,9 @@ const BENCHES = [
 ];
 
 const LEVELS = [
-  { level: 1, name: 'Training', targetRepairs: 4, spawnInterval: 4.2, maxTime: 20.0, multiStepChance: 0, maxSteps: 1 },
-  { level: 2, name: 'Master Mechanic', targetRepairs: 12, spawnInterval: 2.3, maxTime: 9.0, multiStepChance: 0.35, maxSteps: 2 },
-  { level: 3, name: 'Workshop Overload', targetRepairs: 15, spawnInterval: 1.7, maxTime: 7.5, multiStepChance: 0.55, maxSteps: 3 }
+  { level: 1, name: 'Training', targetRepairs: 4, spawnInterval: 4.2, maxTime: 20.0, multiStepChance: 0, maxSteps: 1, maxEnemies: 0, enemySpeed: 0 },
+  { level: 2, name: 'Master Mechanic', targetRepairs: 12, spawnInterval: 2.3, maxTime: 9.0, multiStepChance: 0.35, maxSteps: 2, maxEnemies: 2, enemySpeed: 75 },
+  { level: 3, name: 'Workshop Overload', targetRepairs: 15, spawnInterval: 1.7, maxTime: 7.5, multiStepChance: 0.55, maxSteps: 3, maxEnemies: 3, enemySpeed: 95 }
 ];
 
 // Game State
@@ -142,6 +142,8 @@ const player = {
 
 const keys = {};
 let benchJobs = [null, null, null, null];
+let enemies = [];
+let enemySpawnTimer = 2.0;
 let particles = [];
 let floatingTexts = [];
 
@@ -241,6 +243,8 @@ function startGame() {
   hasMoved = false;
   spawnTimer = 0.6;
   benchJobs = [null, null, null, null];
+  enemies = [];
+  enemySpawnTimer = 2.5;
   particles = [];
   floatingTexts = [];
   player.x = 450;
@@ -263,6 +267,8 @@ function startNextLevel() {
   levelRepairs = 0;
   spawnTimer = 0.6;
   benchJobs = [null, null, null, null];
+  enemies = [];
+  enemySpawnTimer = 2.5;
   particles = [];
   floatingTexts = [];
   lives = Math.min(3, lives + 1);
@@ -405,6 +411,27 @@ function repairBench(idx, dt = 0.25) {
   }
 }
 
+function spawnEnemy() {
+  const cfg = LEVELS[currentLevel - 1];
+  if (enemies.length >= cfg.maxEnemies) return;
+
+  const side = Math.floor(Math.random() * 4);
+  let x = 0;
+  let y = 0;
+  if (side === 0) { x = -20; y = Math.random() * canvas.height; }
+  else if (side === 1) { x = canvas.width + 20; y = Math.random() * canvas.height; }
+  else if (side === 2) { x = Math.random() * canvas.width; y = -20; }
+  else { x = Math.random() * canvas.width; y = canvas.height + 20; }
+
+  enemies.push({
+    x,
+    y,
+    radius: 16,
+    speed: cfg.enemySpeed,
+    attackCooldown: 0
+  });
+}
+
 function spawnParticles(x, y, color, count) {
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2;
@@ -470,6 +497,72 @@ function update(dt) {
     spawnJob();
     spawnTimer = LEVELS[currentLevel - 1].spawnInterval;
   }
+
+  // Spawn Enemies (Level 2+)
+  const cfg = LEVELS[currentLevel - 1];
+  if (cfg.maxEnemies > 0) {
+    enemySpawnTimer -= dt;
+    if (enemySpawnTimer <= 0) {
+      spawnEnemy();
+      enemySpawnTimer = 4.5;
+    }
+  }
+
+  // Update Enemies
+  enemies.forEach((enemy) => {
+    // Find nearest active broken bench
+    let targetBench = null;
+    let bestDist = Infinity;
+    BENCHES.forEach((b, idx) => {
+      if (benchJobs[idx] !== null) {
+        const cx = b.x + b.w / 2;
+        const cy = b.y + b.h / 2;
+        const d = Math.hypot(enemy.x - cx, enemy.y - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          targetBench = { idx, cx, cy };
+        }
+      }
+    });
+
+    if (targetBench) {
+      const dx = targetBench.cx - enemy.x;
+      const dy = targetBench.cy - enemy.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > 58) {
+        enemy.x += (dx / dist) * enemy.speed * dt;
+        enemy.y += (dy / dist) * enemy.speed * dt;
+      } else {
+        // Attack the machine while player can still repair it
+        benchJobs[targetBench.idx].timeLeft -= 0.75 * dt;
+        enemy.attackCooldown -= dt;
+        if (enemy.attackCooldown <= 0) {
+          spawnParticles(targetBench.cx, targetBench.cy, '#ef4444', 3);
+          enemy.attackCooldown = 0.65;
+        }
+      }
+    } else {
+      // Idle patrol near center
+      const dx = 450 - enemy.x;
+      const dy = 280 - enemy.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 90) {
+        enemy.x += (dx / dist) * (enemy.speed * 0.6) * dt;
+        enemy.y += (dy / dist) * (enemy.speed * 0.6) * dt;
+      }
+    }
+
+    // Player can bump enemies away slightly
+    const pdx = enemy.x - player.x;
+    const pdy = enemy.y - player.y;
+    const pdist = Math.hypot(pdx, pdy);
+    if (pdist < player.radius + enemy.radius && pdist > 0) {
+      const push = (player.radius + enemy.radius - pdist) + 2;
+      enemy.x += (pdx / pdist) * push;
+      enemy.y += (pdy / pdist) * push;
+    }
+  });
 
   // Continuous repair when holding Space or E
   if (keys[' '] || keys['e']) {
@@ -648,6 +741,32 @@ function draw() {
   ctx.fillText(heldTool.icon, Math.cos(player.facing) * 22, Math.sin(player.facing) * 22);
 
   ctx.restore();
+
+  // Draw Enemies
+  enemies.forEach((enemy) => {
+    ctx.save();
+    ctx.translate(enemy.x, enemy.y);
+
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
+    ctx.beginPath();
+    ctx.arc(0, 0, enemy.radius + 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(0, 0, enemy.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#fca5a5';
+    ctx.stroke();
+
+    ctx.font = '18px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('👾', 0, 1);
+
+    ctx.restore();
+  });
 
   // Draw Particles
   particles.forEach((p) => {

@@ -304,6 +304,8 @@ function spawnJob() {
     machine,
     steps,
     currentStep: 0,
+    health: 100,
+    repairProgress: 0,
     timeLeft: maxTime,
     maxTime
   };
@@ -330,7 +332,7 @@ function tryRepairNearby() {
   }
 }
 
-function repairBench(idx) {
+function repairBench(idx, dt = 0.25) {
   const job = benchJobs[idx];
   if (!job) return;
 
@@ -340,52 +342,62 @@ function repairBench(idx) {
   const cy = bench.y + bench.h / 2;
 
   if (activeTool === neededTool) {
-    job.currentStep++;
-    spawnParticles(cx, cy, TOOLS[neededTool].color, 12);
+    job.repairProgress = Math.min(100, job.repairProgress + 160 * dt);
+    if (Math.random() < 0.35) {
+      spawnParticles(cx, cy, TOOLS[neededTool].color, 3);
+    }
 
-    if (job.currentStep >= job.steps.length) {
-      // Job complete!
-      const points = 100 * combo;
-      score += points;
-      repairsDone++;
-      levelRepairs++;
-      combo = Math.min(8, combo + 1);
+    if (job.repairProgress >= 100) {
+      job.currentStep++;
+      job.repairProgress = 0;
+      job.health = Math.min(100, job.health + 25);
+      spawnParticles(cx, cy, TOOLS[neededTool].color, 12);
 
-      if (score > bestScore) {
-        bestScore = score;
-        localStorage.setItem('rapid_repair_best', bestScore);
-      }
+      if (job.currentStep >= job.steps.length) {
+        // Job complete!
+        const points = 100 * combo;
+        score += points;
+        repairsDone++;
+        levelRepairs++;
+        combo = Math.min(8, combo + 1);
 
-      addFloatingText(cx, cy - 20, `+${points}`, '#4ade80');
-      benchJobs[idx] = null;
-      playSound('repair');
-      updateHUD();
-
-      const cfg = LEVELS[currentLevel - 1];
-      if (levelRepairs >= cfg.targetRepairs) {
-        if (currentLevel < LEVELS.length) {
-          state = 'levelcomplete';
-          levelTitleEl.textContent = `✅ LEVEL ${currentLevel} COMPLETE!`;
-          levelSubtitleEl.textContent = `Great work! +1 ❤️ restored. Get ready for Level ${currentLevel + 1}.`;
-          nextLevelBtn.textContent = `START LEVEL ${currentLevel + 1}`;
-          levelOverlay.classList.remove('hidden');
-        } else {
-          state = 'victory';
-          victoryScoreEl.textContent = score;
-          victoryRepairsEl.textContent = repairsDone;
-          victoryBestEl.textContent = bestScore;
-          victoryOverlay.classList.remove('hidden');
+        if (score > bestScore) {
+          bestScore = score;
+          localStorage.setItem('rapid_repair_best', bestScore);
         }
+
+        addFloatingText(cx, cy - 20, `+${points}`, '#4ade80');
+        benchJobs[idx] = null;
+        playSound('repair');
+        updateHUD();
+
+        const cfg = LEVELS[currentLevel - 1];
+        if (levelRepairs >= cfg.targetRepairs) {
+          if (currentLevel < LEVELS.length) {
+            state = 'levelcomplete';
+            levelTitleEl.textContent = `✅ LEVEL ${currentLevel} COMPLETE!`;
+            levelSubtitleEl.textContent = `Great work! +1 ❤️ restored. Get ready for Level ${currentLevel + 1}.`;
+            nextLevelBtn.textContent = `START LEVEL ${currentLevel + 1}`;
+            levelOverlay.classList.remove('hidden');
+          } else {
+            state = 'victory';
+            victoryScoreEl.textContent = score;
+            victoryRepairsEl.textContent = repairsDone;
+            victoryBestEl.textContent = bestScore;
+            victoryOverlay.classList.remove('hidden');
+          }
+        }
+      } else {
+        // Multi-step advance
+        job.timeLeft = Math.min(job.maxTime, job.timeLeft + 2.5);
+        addFloatingText(cx, cy - 20, 'NEXT STEP!', '#38bdf8');
+        playSound('tick');
       }
-    } else {
-      // Multi-step advance
-      job.timeLeft = Math.min(job.maxTime, job.timeLeft + 2.5);
-      addFloatingText(cx, cy - 20, 'NEXT STEP!', '#38bdf8');
-      playSound('tick');
     }
   } else {
     // Wrong tool penalty
     combo = 1;
+    job.health = Math.max(5, job.health - 12);
     job.timeLeft = Math.max(0.5, job.timeLeft - 1.2);
     addFloatingText(cx, cy - 20, 'WRONG TOOL!', '#f87171');
     playSound('wrong');
@@ -459,10 +471,29 @@ function update(dt) {
     spawnTimer = LEVELS[currentLevel - 1].spawnInterval;
   }
 
+  // Continuous repair when holding Space or E
+  if (keys[' '] || keys['e']) {
+    let closestIdx = -1;
+    let closestDist = 110;
+    BENCHES.forEach((b, idx) => {
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      const d = Math.hypot(player.x - cx, player.y - cy);
+      if (d < closestDist && benchJobs[idx] !== null) {
+        closestDist = d;
+        closestIdx = idx;
+      }
+    });
+    if (closestIdx !== -1 && activeTool === benchJobs[closestIdx].steps[benchJobs[closestIdx].currentStep]) {
+      repairBench(closestIdx, dt);
+    }
+  }
+
   // Update Bench Jobs
   benchJobs.forEach((job, idx) => {
     if (!job) return;
     job.timeLeft -= dt;
+    job.health = Math.max(0, (job.timeLeft / job.maxTime) * 100);
     if (job.timeLeft <= 0) {
       const bench = BENCHES[idx];
       const cx = bench.x + bench.w / 2;
@@ -562,14 +593,25 @@ function draw() {
         ctx.fillText(`Step ${job.currentStep + 1}/${job.steps.length}`, cx, b.y + 14);
       }
 
-      // Timer Bar
+      // Machine Health Bar
       ctx.fillStyle = '#111622';
-      roundRect(ctx, b.x + 12, b.y + b.h - 16, b.w - 24, 8, 4);
+      roundRect(ctx, b.x + 12, b.y + b.h - 22, b.w - 24, 7, 3);
       ctx.fill();
 
       ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#fbbf24' : '#ef4444';
-      roundRect(ctx, b.x + 12, b.y + b.h - 16, (b.w - 24) * ratio, 8, 4);
+      roundRect(ctx, b.x + 12, b.y + b.h - 22, (b.w - 24) * ratio, 7, 3);
       ctx.fill();
+
+      // Repair Progress Bar
+      ctx.fillStyle = '#111622';
+      roundRect(ctx, b.x + 12, b.y + b.h - 12, b.w - 24, 6, 3);
+      ctx.fill();
+
+      if (job.repairProgress > 0) {
+        ctx.fillStyle = '#38bdf8';
+        roundRect(ctx, b.x + 12, b.y + b.h - 12, (b.w - 24) * (job.repairProgress / 100), 6, 3);
+        ctx.fill();
+      }
     } else {
       ctx.font = 'bold 12px sans-serif';
       ctx.fillStyle = '#475569';

@@ -120,12 +120,14 @@ const LEVELS = [
 let state = 'start'; // 'start', 'playing', 'paused', 'levelcomplete', 'victory', 'gameover'
 let score = 0;
 let bestScore = Number(localStorage.getItem('rapid_repair_best') || 0);
+let unlockedLevel = Number(localStorage.getItem('rapid_repair_unlocked') || 1);
 let combo = 1;
 let lives = 3;
 let repairsDone = 0;
 let levelRepairs = 0;
 let currentLevel = 1;
 let hasMoved = false;
+let hasSwitchedTool = false;
 let activeTool = 0;
 let spawnTimer = 0;
 let lastTime = 0;
@@ -151,6 +153,7 @@ let benchJobs = [null, null, null, null];
 let enemies = [];
 let enemySpawnTimer = 2.0;
 let particles = [];
+let rings = [];
 let floatingTexts = [];
 
 bestScoreEl.textContent = bestScore;
@@ -228,6 +231,7 @@ nextLevelBtn.addEventListener('click', startNextLevel);
 
 function selectTool(index) {
   activeTool = index;
+  hasSwitchedTool = true;
   toolBtns.forEach((btn, i) => {
     btn.classList.toggle('active', i === index);
   });
@@ -253,14 +257,21 @@ function startGame() {
   levelRepairs = 0;
   currentLevel = 1;
   hasMoved = false;
-  spawnTimer = 0.6;
+  hasSwitchedTool = false;
+  spawnTimer = 0.2;
   benchJobs = [null, null, null, null];
   enemies = [];
   enemySpawnTimer = 2.5;
   particles = [];
+  rings = [];
   floatingTexts = [];
   player.x = 450;
   player.y = 280;
+  player.vx = 0;
+  player.vy = 0;
+  player.isRepairing = false;
+  player.hitFlash = 0;
+  shakeTime = 0;
   player.targetX = null;
   player.targetY = null;
 
@@ -385,6 +396,7 @@ function repairBench(idx, dt = 0.25) {
         }
 
         addFloatingText(cx, cy - 20, `+${points}`, '#4ade80');
+        rings.push({ x: cx, y: cy, radius: 15, maxRadius: 85, alpha: 1, color: '#4ade80' });
         benchJobs[idx] = null;
         playSound('repair');
         updateHUD();
@@ -392,9 +404,11 @@ function repairBench(idx, dt = 0.25) {
         const cfg = LEVELS[currentLevel - 1];
         if (levelRepairs >= cfg.targetRepairs) {
           if (currentLevel < LEVELS.length) {
+            unlockedLevel = Math.max(unlockedLevel, currentLevel + 1);
+            localStorage.setItem('rapid_repair_unlocked', unlockedLevel);
             state = 'levelcomplete';
             levelTitleEl.textContent = `✅ LEVEL ${currentLevel} COMPLETE!`;
-            levelSubtitleEl.textContent = `Great work! +1 ❤️ restored. Get ready for Level ${currentLevel + 1}.`;
+            levelSubtitleEl.textContent = `Level ${currentLevel + 1} Unlocked! +1 ❤️ restored.`;
             nextLevelBtn.textContent = `START LEVEL ${currentLevel + 1}`;
             levelOverlay.classList.remove('hidden');
           } else {
@@ -655,12 +669,18 @@ function update(dt) {
     }
   });
 
-  // Update Particles
+  // Update Particles & Rings
   particles = particles.filter((p) => {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.life -= dt;
     return p.life > 0;
+  });
+
+  rings = rings.filter((r) => {
+    r.radius += 180 * dt;
+    r.alpha -= 2.2 * dt;
+    return r.alpha > 0;
   });
 
   // Update Floating Texts
@@ -831,6 +851,18 @@ function draw() {
   });
   ctx.globalAlpha = 1;
 
+  // Draw Repair Shockwave Rings
+  rings.forEach((r) => {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, r.alpha);
+    ctx.strokeStyle = r.color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  });
+
   // Draw Floating Texts
   floatingTexts.forEach((ft) => {
     ctx.globalAlpha = Math.max(0, ft.life);
@@ -841,30 +873,25 @@ function draw() {
   });
   ctx.globalAlpha = 1;
 
-  // Level 1 Training Banner
+  // Level 1 Training Objectives & Instructions HUD
   if (state === 'playing' && currentLevel === 1) {
-    let hint = '';
-    if (!hasMoved) {
-      hint = 'TRAINING: Move with WASD / Arrow Keys or Click anywhere';
-    } else if (levelRepairs === 0) {
-      hint = 'TRAINING: Walk to a glowing bench, pick the matching tool (1-4), and press SPACE or Click!';
-    } else {
-      const remaining = LEVELS[0].targetRepairs - levelRepairs;
-      hint = `TRAINING: Great job! Repair ${remaining} more machine${remaining === 1 ? '' : 's'} to finish Level 1`;
-    }
+    const obj1 = hasMoved ? '☑ Move' : '☐ Move (WASD/Click)';
+    const obj2 = hasSwitchedTool ? '☑ Pick Tool' : '☐ Pick Tool (1-4)';
+    const obj3 = `☐ Repair Machines (${levelRepairs}/${LEVELS[0].targetRepairs})`;
+    const hudText = `LEVEL 1 OBJECTIVES:   ${obj1}   |   ${obj2}   |   ${obj3}   •   Hold SPACE/E near bench`;
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    roundRect(ctx, 90, 16, canvas.width - 180, 34, 8);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    roundRect(ctx, 50, 14, canvas.width - 100, 34, 8);
     ctx.fill();
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    ctx.font = 'bold 13px sans-serif';
+    ctx.font = 'bold 12px sans-serif';
     ctx.fillStyle = '#e0f2fe';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(hint, canvas.width / 2, 33);
+    ctx.fillText(hudText, canvas.width / 2, 31);
   }
 
   ctx.restore();

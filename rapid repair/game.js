@@ -126,6 +126,8 @@ let lives = 3;
 let repairsDone = 0;
 let levelRepairs = 0;
 let currentLevel = 1;
+let attackWave = 1;
+let waveTimer = 12;
 let hasMoved = false;
 let hasSwitchedTool = false;
 let activeTool = 0;
@@ -258,6 +260,8 @@ function startGame() {
   repairsDone = 0;
   levelRepairs = 0;
   currentLevel = 1;
+  attackWave = 1;
+  waveTimer = 12;
   hasMoved = false;
   hasSwitchedTool = false;
   spawnTimer = 0.2;
@@ -307,6 +311,8 @@ function setupLevelEnvironment(lvl) {
 function startNextLevel() {
   currentLevel++;
   levelRepairs = 0;
+  attackWave = 1;
+  waveTimer = 12;
   spawnTimer = 0.6;
   benchJobs = [null, null, null, null];
   enemies = [];
@@ -473,7 +479,8 @@ function repairBench(idx, dt = 0.25) {
 
 function spawnEnemy() {
   const cfg = LEVELS[currentLevel - 1];
-  if (enemies.length >= cfg.maxEnemies) return;
+  const waveCap = cfg.maxEnemies + Math.floor((attackWave - 1) / 2);
+  if (enemies.length >= waveCap) return;
 
   const side = Math.floor(Math.random() * 4);
   let x = 0;
@@ -615,13 +622,21 @@ function update(dt) {
     spawnTimer = LEVELS[currentLevel - 1].spawnInterval;
   }
 
-  // Spawn Enemies (Level 2+)
+  // Spawn Enemies & Attack Waves (Level 2+)
   const cfg = LEVELS[currentLevel - 1];
   if (cfg.maxEnemies > 0) {
+    waveTimer -= dt;
+    if (waveTimer <= 0) {
+      attackWave++;
+      waveTimer = 12;
+      addFloatingText(canvas.width / 2, 70, `⚠️ ATTACK WAVE ${attackWave}!`, '#f87171');
+      playSound('spawn');
+    }
+
     enemySpawnTimer -= dt;
     if (enemySpawnTimer <= 0) {
       spawnEnemy();
-      enemySpawnTimer = currentLevel === 2 ? 3.5 : 3.0;
+      enemySpawnTimer = Math.max(1.8, (currentLevel === 2 ? 3.5 : 3.0) - (attackWave - 1) * 0.25);
     }
   }
 
@@ -652,7 +667,8 @@ function update(dt) {
         enemy.y += (dy / dist) * enemy.speed * dt;
       } else {
         // Attack the machine while player can still repair it
-        benchJobs[targetBench.idx].timeLeft -= cfg.enemyDamage * dt;
+        const waveDmg = cfg.enemyDamage * (1 + (attackWave - 1) * 0.15);
+        benchJobs[targetBench.idx].timeLeft -= waveDmg * dt;
         enemy.attackCooldown -= dt;
         if (enemy.attackCooldown <= 0) {
           spawnParticles(targetBench.cx, targetBench.cy, '#ef4444', 3);
